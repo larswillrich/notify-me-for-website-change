@@ -21,26 +21,42 @@ def make_session(proxy=None):
     return session
 
 
-def _notify_if_matching(soup, url, data):
+def find_matching_snippets(html, data):
+    """Returns the HTML of every element that matches the search rule (empty list if none).
+
+    If `search.insideAttr` is set, only elements inside a matching container are considered.
+    """
     search = data["search"]
     attr = search["attr"]
-    for snippet in soup.find_all(attrs={attr["Name"]: attr["Value"]}):
-        if search["contains"] in str(snippet):
-            sendmail(data["smtp"], str(snippet), url)
-            print("match found: {}".format(url))
-            return True
-    return False
-
-
-def is_available(html, url, data):
     soup = BeautifulSoup(html, "html.parser")
-    inside = data["search"].get("insideAttr")
+
+    inside = search.get("insideAttr")
     if inside:
-        for container in soup.find_all(attrs={inside["Name"]: inside["Value"]}):
-            if _notify_if_matching(container, url, data):
-                return True
+        scopes = soup.find_all(attrs={inside["Name"]: inside["Value"]})
+    else:
+        scopes = [soup]
+
+    snippets = []
+    for scope in scopes:
+        for element in scope.find_all(attrs={attr["Name"]: attr["Value"]}):
+            if search["contains"] in str(element):
+                snippets.append(str(element))
+    return snippets
+
+
+def is_available(html, url, data, dry_run=False):
+    """Returns True if the page matches. Sends one mail for the first match, unless dry_run is set."""
+    snippets = find_matching_snippets(html, data)
+    if not snippets:
         return False
-    return _notify_if_matching(soup, url, data)
+
+    if dry_run:
+        print("dry run, no mail sent. match found: {}".format(url))
+        print(snippets[0])
+    else:
+        sendmail(data["smtp"], snippets[0], url)
+        print("match found: {}".format(url))
+    return True
 
 
 def check_exit_ip(session):
@@ -51,8 +67,8 @@ def check_exit_ip(session):
         print("IP check failed: {}".format(exc))
 
 
-def do_it(session, data):
-    """Runs one check over all URLs. Returns True as soon as a match was found and mailed."""
+def do_it(session, data, dry_run=False):
+    """Runs one check over all URLs. Returns True as soon as a match was found (and mailed)."""
     print(datetime.datetime.now(LOCAL_TZ))
     check_exit_ip(session)
 
@@ -61,7 +77,10 @@ def do_it(session, data):
         try:
             response = session.get(url, timeout=REQUEST_TIMEOUT)
             print("response code: {}".format(response.status_code))
-            if is_available(response.text, url, data):
+            if response.status_code >= 400:
+                # Error pages must not be parsed: they can contain the same markup by accident.
+                continue
+            if is_available(response.text, url, data, dry_run=dry_run):
                 return True
         except Exception as exc:
             print("Oops! Try again next time. {0}".format(exc))

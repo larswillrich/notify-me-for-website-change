@@ -1,5 +1,5 @@
 provider "aws" {
-  region = "eu-central-1"
+  region = var.aws_region
 }
 
 terraform {
@@ -16,8 +16,8 @@ terraform {
 
 resource "aws_cloudwatch_event_rule" "every_one_minute" {
   name                = "every-one-minute"
-  description         = "Triggers the website check every two hours"
-  schedule_expression = "rate(2 hours)"
+  description         = "Triggers the website check on the schedule set in var.schedule_expression"
+  schedule_expression = var.schedule_expression
 }
 
 resource "aws_cloudwatch_event_target" "check_foo_every_one_minute" {
@@ -56,10 +56,10 @@ EOF
 
 resource "aws_lambda_function" "cronJob" {
   filename      = "./package/lambda_function_payload.zip"
-  function_name = "lambda_function_name"
+  function_name = var.function_name
   role          = aws_iam_role.iam_for_lambda.arn
   handler       = "runInLambda.my_handler"
-  timeout       = 120 # several URLs with 30 s HTTP timeouts each
+  timeout       = var.lambda_timeout_seconds # several URLs with 30 s HTTP timeouts each
 
   source_code_hash = filebase64sha256("./package/lambda_function_payload.zip")
 
@@ -72,6 +72,6 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
 }
 
 resource "aws_cloudwatch_log_group" "example" {
-  name              = "/aws/lambda/lambda_function_name"
-  retention_in_days = 1
+  name              = "/aws/lambda/${var.function_name}"
+  retention_in_days = var.log_retention_days
 }

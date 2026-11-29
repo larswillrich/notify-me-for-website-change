@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Python unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest -v
+
+      - name: Check CLI help
+        run: python cli.py --help
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      # The backend is not used here, so no AWS credentials are needed.
+      - name: Init without backend
+        run: terraform init -backend=false -input=false
+
+      # main.tf reads the Lambda zip for source_code_hash; a placeholder keeps validate independent of a build.
+      - name: Validate
+        run: |
+          mkdir -p package
+          [ -f package/lambda_function_payload.zip ] || echo placeholder > package/lambda_function_payload.zip
+          terraform validate
