@@ -1,45 +1,69 @@
-from bs4 import BeautifulSoup
-from sendMail import sendmail 
+"""Checks configured URLs for an HTML element that contains a given text."""
 import datetime
-from pytz import timezone
-import json
+from zoneinfo import ZoneInfo
 
-def isAvailableInside(soup, text, url, data):
-    for snippet in soup.find_all(attrs={data['search']['attr']['Name'] : data['search']['attr']['Value'] }):
-        if data['search']['contains'] in str(snippet):
-            sendmail(data['smtp'], str(snippet), url)
-            print("WUHUUU:")
+import requests
+from bs4 import BeautifulSoup
+
+from sendMail import sendmail
+
+REQUEST_TIMEOUT = 30  # seconds per HTTP request
+USER_AGENT = "notify-me-for-website-change/1.0"
+IP_CHECK_URL = "http://httpbin.org/ip"
+LOCAL_TZ = ZoneInfo("Europe/Berlin")
+
+
+def make_session(proxy=None):
+    session = requests.Session()
+    session.headers["User-Agent"] = USER_AGENT
+    if proxy:
+        session.proxies = {"http": proxy, "https": proxy}
+    return session
+
+
+def _notify_if_matching(soup, url, data):
+    search = data["search"]
+    attr = search["attr"]
+    for snippet in soup.find_all(attrs={attr["Name"]: attr["Value"]}):
+        if search["contains"] in str(snippet):
+            sendmail(data["smtp"], str(snippet), url)
+            print("match found: {}".format(url))
             return True
     return False
 
-def isAvailable(text, url, data):
 
-    soup = BeautifulSoup(text, 'html.parser')
-    if 'insideAttr' in data['search']:
-        for calendar in soup.find_all(attrs={data['search']['insideAttr']['Name'] : data['search']['insideAttr']['Value'] }):
-            if isAvailableInside(calendar, text, url, data):
+def is_available(html, url, data):
+    soup = BeautifulSoup(html, "html.parser")
+    inside = data["search"].get("insideAttr")
+    if inside:
+        for container in soup.find_all(attrs={inside["Name"]: inside["Value"]}):
+            if _notify_if_matching(container, url, data):
                 return True
-    else:
-        return isAvailableInside(soup, text, url, data)
-    
-    return False
+        return False
+    return _notify_if_matching(soup, url, data)
 
-def doIt(session, data):
-    print(datetime.datetime.now(timezone('Europe/Berlin')))
 
-    r = session.get("http://httpbin.org/ip" )
-    print(r.text)
+def check_exit_ip(session):
+    try:
+        r = session.get(IP_CHECK_URL, timeout=REQUEST_TIMEOUT)
+        print(r.text.strip())
+    except Exception as exc:
+        print("IP check failed: {}".format(exc))
 
-    for url in data['URLs']:
+
+def do_it(session, data):
+    """Runs one check over all URLs. Returns True as soon as a match was found and mailed."""
+    print(datetime.datetime.now(LOCAL_TZ))
+    check_exit_ip(session)
+
+    for url in data["URLs"]:
         print(url)
-        
         try:
-            response = session.get(url)
-            found = isAvailable(response.text, url, data)
+            response = session.get(url, timeout=REQUEST_TIMEOUT)
             print("response code: {}".format(response.status_code))
-            if found:
-                return found
+            if is_available(response.text, url, data):
+                return True
         except Exception as exc:
             print("Oops! Try again next time. {0}".format(exc))
-        
+
     return False

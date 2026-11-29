@@ -16,7 +16,7 @@ terraform {
 
 resource "aws_cloudwatch_event_rule" "every_one_minute" {
   name                = "every-one-minute"
-  description         = "Fires every one minutes"
+  description         = "Triggers the website check every two hours"
   schedule_expression = "rate(2 hours)"
 }
 
@@ -59,11 +59,11 @@ resource "aws_lambda_function" "cronJob" {
   function_name = "lambda_function_name"
   role          = aws_iam_role.iam_for_lambda.arn
   handler       = "runInLambda.my_handler"
-  timeout       = "10"
+  timeout       = 120 # several URLs with 30 s HTTP timeouts each
 
   source_code_hash = filebase64sha256("./package/lambda_function_payload.zip")
 
-  runtime = "python3.8"
+  runtime = "python3.12"
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_logs" {

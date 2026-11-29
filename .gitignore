@@ -174,3 +174,7 @@ terraform.rc
 config.json
 
 package/
+# Project specific
+lambda_function_payload.zip
+terraform.tfvars
+.DS_Store

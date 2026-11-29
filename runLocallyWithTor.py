@@ -1,19 +1,22 @@
-import requests
-import json
-import search
+"""Runs the check in a loop, routing all traffic through a local Tor SOCKS proxy."""
 import time
 
-session = requests.session()
-found = False
-data = {}
+import search
+from config import load_config
 
-with open('config.json') as f:
-  data = json.load(f)
+TOR_PROXY = "socks5h://localhost:9050"
+CHECK_INTERVAL_SECONDS = 40
 
-session.proxies = {}
-session.proxies['http'] = 'socks5h://localhost:9050'
-session.proxies['https'] = 'socks5h://localhost:9050'
 
-while not found:
-    found = search.doIt(session, data)
-    time.sleep(40)
+def main():
+    config = load_config()
+    session = search.make_session(TOR_PROXY)
+    while True:
+        if search.do_it(session, config):
+            print("match found and mail sent, exiting")
+            break
+        time.sleep(CHECK_INTERVAL_SECONDS)
+
+
+if __name__ == "__main__":
+    main()
